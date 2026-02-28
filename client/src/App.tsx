@@ -12,11 +12,31 @@ import { TasksView }     from './views/TasksView';
 import { LogsView }      from './views/LogsView';
 import { IdeasView }     from './views/IdeasView';
 
+// ── URL ↔ view helpers ──────────────────────────────────────────────────────
+const VIEW_TO_PATH: Record<string, string> = {
+  dashboard: '/',
+  projects:  '/projects',
+  tasks:     '/tasks',
+  logs:      '/logs',
+  ideas:     '/ideas',
+};
+
+function parseUrl(): { view: ViewId; selectedProjectId: string | null } {
+  const path = window.location.pathname;
+  const projectMatch = path.match(/^\/tasks\/project\/(.+)$/);
+  if (projectMatch) return { view: 'tasks', selectedProjectId: projectMatch[1] };
+  const viewMap: Record<string, ViewId> = {
+    '/': 'dashboard', '/projects': 'projects',
+    '/tasks': 'tasks', '/logs': 'logs', '/ideas': 'ideas',
+  };
+  return { view: viewMap[path] ?? 'dashboard', selectedProjectId: null };
+}
+
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export default function App() {
-  const [view, setView]                       = useState<ViewId>('dashboard');
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [view, setView]                       = useState<ViewId>(() => parseUrl().view);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => parseUrl().selectedProjectId);
   const [statusFilter, setStatusFilter]       = useState<StatusFilter>('all');
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -39,6 +59,18 @@ export default function App() {
   }, []);
 
   useEffect(() => { void loadAll(); }, [loadAll]);
+
+  // Keep state in sync with browser back / forward buttons
+  useEffect(() => {
+    const onPop = () => {
+      const { view, selectedProjectId } = parseUrl();
+      setView(view);
+      setSelectedProjectId(selectedProjectId);
+      setStatusFilter('all');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // ── Derived state ───────────────────────────────────────────────────────
   const filteredTasks = useMemo(() => {
@@ -156,8 +188,14 @@ export default function App() {
   };
 
   // ── Navigation ──────────────────────────────────────────────────────────
-  const goProject = (id: string) => { setSelectedProjectId(id); setView('tasks'); setStatusFilter('all'); };
-  const goView    = (v: ViewId)  => { setView(v); setSelectedProjectId(null); setStatusFilter('all'); };
+  const goProject = (id: string) => {
+    window.history.pushState({}, '', `/tasks/project/${id}`);
+    setSelectedProjectId(id); setView('tasks'); setStatusFilter('all');
+  };
+  const goView = (v: ViewId) => {
+    window.history.pushState({}, '', VIEW_TO_PATH[v]);
+    setView(v); setSelectedProjectId(null); setStatusFilter('all');
+  };
 
   // ── Render ──────────────────────────────────────────────────────────────
   return (
