@@ -1,0 +1,20 @@
+# Dependencies
+node_modules
+client/node_modules
+
+# Database — contains personal data, never commit
+workspace.db
+
+# Seed data — personal content, keep local only
+migrations/002_seed.sql
+
+# Build output
+dist
+client/dist
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
