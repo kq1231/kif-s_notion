@@ -1,6 +1,6 @@
 import type { Project, Task, Idea } from './types';
 
-const BASE = '/api';
+const BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, '/').replace(':/', '://');
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
