@@ -28,10 +28,15 @@ router.post('/', (req: Request, res: Response) => {
 });
 
 router.patch('/:id', (req: Request, res: Response) => {
-  const { done, text, sort_order } = req.body as { done?: boolean; text?: string; sort_order?: number };
-  if (done !== undefined)         run("UPDATE tasks SET done = ?, updated_at = datetime('now') WHERE id = ?", [done ? 1 : 0, req.params.id]);
+  const { done, text, sort_order, description } = req.body as { done?: boolean; text?: string; sort_order?: number; description?: string | null };
+  if (done !== undefined) {
+    const doneVal = done ? 1 : 0;
+    const completedAt = done ? "datetime('now')" : 'NULL';
+    run(`UPDATE tasks SET done = ?, updated_at = datetime('now'), completed_at = ${completedAt} WHERE id = ?`, [doneVal, req.params.id]);
+  }
   if (text !== undefined)         run("UPDATE tasks SET text = ?, updated_at = datetime('now') WHERE id = ?", [text, req.params.id]);
   if (sort_order !== undefined)   run("UPDATE tasks SET sort_order = ? WHERE id = ?", [sort_order, req.params.id]);
+  if (description !== undefined)  run("UPDATE tasks SET description = ?, updated_at = datetime('now') WHERE id = ?", [description ?? null, req.params.id]);
   res.json(get('SELECT * FROM tasks WHERE id = ?', [req.params.id]));
 });
 

@@ -1,4 +1,4 @@
-import { LayoutDashboard, FolderOpen, CheckSquare, BookOpen, Lightbulb, Plus } from 'lucide-react';
+import { LayoutDashboard, FolderOpen, CheckSquare, Lightbulb, Plus } from 'lucide-react';
 import type { Project, Task, Idea, ViewId } from '../types';
 
 interface SidebarProps {
@@ -17,7 +17,6 @@ const NAV_ITEMS: { id: ViewId; label: string; Icon: React.ElementType }[] = [
   { id: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
   { id: 'projects',  label: 'Projects',  Icon: FolderOpen },
   { id: 'tasks',     label: 'All Tasks', Icon: CheckSquare },
-  { id: 'logs',      label: 'Daily Logs',Icon: BookOpen },
   { id: 'ideas',     label: 'Ideas',     Icon: Lightbulb },
 ];
 

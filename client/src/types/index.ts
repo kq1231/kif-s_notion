@@ -13,6 +13,8 @@ export interface Task {
   sort_order: number;
   created_at: string;
   updated_at: string;
+  completed_at: string | null;
+  description: string | null;
   project_name?: string;
   project_color?: string;
 }
@@ -52,5 +54,5 @@ export interface Idea {
   created_at: string;
 }
 
-export type ViewId = 'dashboard' | 'projects' | 'tasks' | 'logs' | 'ideas';
+export type ViewId = 'dashboard' | 'projects' | 'tasks' | 'ideas';
 export type StatusFilter = 'all' | 'pending' | 'done';

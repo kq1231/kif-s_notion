@@ -2,59 +2,77 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 
 import { api } from './api';
-import type { Project, Task, DailyLog, LogTask, Idea, ViewId, StatusFilter } from './types';
+import type { Project, Task, Idea, ViewId, StatusFilter } from './types';
 
 import { Sidebar }       from './components/Sidebar';
 import { ProjectModal }  from './components/ProjectModal';
+import { SearchModal }   from './components/SearchModal';
 import { DashboardView } from './views/DashboardView';
 import { ProjectsView }  from './views/ProjectsView';
 import { TasksView }     from './views/TasksView';
-import { LogsView }      from './views/LogsView';
 import { IdeasView }     from './views/IdeasView';
+import { UndoProvider, useUndo }  from './context/UndoContext';
 
 // ── URL ↔ view helpers ──────────────────────────────────────────────────────
 const VIEW_TO_PATH: Record<string, string> = {
   dashboard: '/',
   projects:  '/projects',
   tasks:     '/tasks',
-  logs:      '/logs',
   ideas:     '/ideas',
 };
 
-function parseUrl(): { view: ViewId; selectedProjectId: string | null } {
+function parseUrl(): { view: ViewId; selectedProjectId: string | null; statusFilter: StatusFilter } {
   const path = window.location.pathname;
+  const searchParams = new URLSearchParams(window.location.search);
+  const statusParam = searchParams.get('status') as StatusFilter | null;
+  const statusFilter: StatusFilter = statusParam && ['all', 'pending', 'done'].includes(statusParam) ? statusParam : 'all';
   const projectMatch = path.match(/^\/tasks\/project\/(.+)$/);
-  if (projectMatch) return { view: 'tasks', selectedProjectId: projectMatch[1] };
+  if (projectMatch) return { view: 'tasks', selectedProjectId: projectMatch[1], statusFilter };
   const viewMap: Record<string, ViewId> = {
     '/': 'dashboard', '/projects': 'projects',
-    '/tasks': 'tasks', '/logs': 'logs', '/ideas': 'ideas',
+    '/tasks': 'tasks', '/ideas': 'ideas',
   };
-  return { view: viewMap[path] ?? 'dashboard', selectedProjectId: null };
+  return { view: viewMap[path] ?? 'dashboard', selectedProjectId: null, statusFilter };
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-export default function App() {
+function AppInner() {
+  const { addUndo } = useUndo();
   const [view, setView]                       = useState<ViewId>(() => parseUrl().view);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => parseUrl().selectedProjectId);
-  const [statusFilter, setStatusFilter]       = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter]       = useState<StatusFilter>(() => parseUrl().statusFilter);
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks]       = useState<Task[]>([]);
-  const [logs, setLogs]         = useState<DailyLog[]>([]);
   const [ideas, setIdeas]       = useState<Idea[]>([]);
   const [loading, setLoading]   = useState(true);
 
   // null = closed, 'new' = creating, Project = editing
   const [projectModal, setProjectModal] = useState<null | 'new' | Project>(null);
 
+  // Search modal state
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // Cmd+K to open search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   // ── Load all data on mount ──────────────────────────────────────────────
   const loadAll = useCallback(async () => {
     setLoading(true);
-    const [p, t, l, i] = await Promise.all([
-      api.getProjects(), api.getTasks(), api.getLogs(), api.getIdeas(),
+    const [p, t, i] = await Promise.all([
+      api.getProjects(), api.getTasks(), api.getIdeas(),
     ]);
-    setProjects(p); setTasks(t); setLogs(l); setIdeas(i);
+    setProjects(p); setTasks(t); setIdeas(i);
     setLoading(false);
   }, []);
 
@@ -63,10 +81,10 @@ export default function App() {
   // Keep state in sync with browser back / forward buttons
   useEffect(() => {
     const onPop = () => {
-      const { view, selectedProjectId } = parseUrl();
+      const { view, selectedProjectId, statusFilter } = parseUrl();
       setView(view);
       setSelectedProjectId(selectedProjectId);
-      setStatusFilter('all');
+      setStatusFilter(statusFilter);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -104,7 +122,7 @@ export default function App() {
 
   // ── Task CRUD ───────────────────────────────────────────────────────────
   const handleToggleTask = async (task: Task) => {
-    const updated = await api.updateTask(task.id, { done: !task.done } as Partial<Task>);
+    const updated = await api.updateTask(task.id, { done: task.done ? 0 : 1 } as Partial<Task>);
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t)));
   };
 
@@ -120,9 +138,20 @@ export default function App() {
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t)));
   };
 
+  const handleSaveTaskDescription = async (task: Task, description: string | null) => {
+    const updated = await api.updateTask(task.id, { description } as Partial<Task>);
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t)));
+  };
+
   const handleDeleteTask = async (id: string) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
     await api.deleteTask(id);
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    addUndo(`Deleted "${task.text}"`, async () => {
+      const restored = await api.createTask({ id: task.id, project_id: task.project_id, text: task.text });
+      setTasks((prev) => [...prev, restored]);
+    });
   };
 
   // Optimistic reorder — persists sort_order to server in background
@@ -139,7 +168,7 @@ export default function App() {
 
   // ── Idea CRUD ───────────────────────────────────────────────────────────
   const handleToggleIdea = async (idea: Idea) => {
-    const updated = await api.updateIdea(idea.id, { done: !idea.done } as Partial<Idea>);
+    const updated = await api.updateIdea(idea.id, { done: idea.done ? 0 : 1 } as Partial<Idea>);
     setIdeas((prev) => prev.map((i) => (i.id === idea.id ? { ...i, ...updated } : i)));
   };
 
@@ -153,52 +182,52 @@ export default function App() {
     setIdeas((prev) => prev.filter((i) => i.id !== id));
   };
 
-  // ── Log CRUD ────────────────────────────────────────────────────────────
-  const handleAddLog = async (dateLabel: string) => {
-    const l = await api.createLog({ id: uid(), date_label: dateLabel.trim() });
-    setLogs((prev) => [...prev, l]);
-  };
-
-  const handleToggleLogTask = async (logId: string, task: LogTask) => {
-    const updated = await api.updateLogTask(task.id, { done: !task.done } as Partial<LogTask>);
-    setLogs((prev) => prev.map((l) => l.id === logId
-      ? { ...l, tasks: l.tasks.map((t) => (t.id === task.id ? { ...t, ...updated } : t)) }
-      : l,
-    ));
-  };
-
-  const handleAddLogTask = async (logId: string, text: string, projectId: string) => {
-    if (!text.trim()) return;
-    const t = await api.createLogTask(logId, { id: uid(), text: text.trim(), project_id: projectId || undefined });
-    setLogs((prev) => prev.map((l) => l.id === logId
-      ? { ...l, tasks: [...l.tasks, { ...t, project_name: projectMap[projectId]?.name, project_color: projectMap[projectId]?.color }] }
-      : l,
-    ));
-  };
-
-  const handleAddLogNote = async (logId: string, text: string) => {
-    if (!text.trim()) return;
-    const n = await api.createLogNote(logId, { id: uid(), text: text.trim() });
-    setLogs((prev) => prev.map((l) => l.id === logId ? { ...l, notes: [...l.notes, n] } : l));
-  };
-
-  const handleDeleteLog = async (id: string) => {
-    await api.deleteLog(id);
-    setLogs((prev) => prev.filter((l) => l.id !== id));
-  };
-
   // ── Navigation ──────────────────────────────────────────────────────────
   const goProject = (id: string) => {
     window.history.pushState({}, '', `/tasks/project/${id}`);
     setSelectedProjectId(id); setView('tasks'); setStatusFilter('all');
   };
   const goView = (v: ViewId) => {
-    window.history.pushState({}, '', VIEW_TO_PATH[v]);
+    const path = VIEW_TO_PATH[v];
+    window.history.pushState({}, '', path);
     setView(v); setSelectedProjectId(null); setStatusFilter('all');
+  };
+
+  // Update URL when status filter changes
+  const handleSetStatusFilter = (f: StatusFilter) => {
+    setStatusFilter(f);
+    const url = new URL(window.location.href);
+    if (f === 'all') {
+      url.searchParams.delete('status');
+    } else {
+      url.searchParams.set('status', f);
+    }
+    window.history.replaceState({}, '', url.toString());
+  };
+
+  // ── Search handlers ──────────────────────────────────────────────────
+  const handleSearchTask = (task: Task) => {
+    if (task.project_id) {
+      goProject(task.project_id);
+    } else {
+      goView('tasks');
+    }
+    setSearchOpen(false);
+  };
+
+  const handleSearchProject = (project: Project) => {
+    goProject(project.id);
+    setSearchOpen(false);
+  };
+
+  const handleSearchIdea = (_idea: Idea) => {
+    goView('ideas');
+    setSearchOpen(false);
   };
 
   // ── Render ──────────────────────────────────────────────────────────────
   return (
+    <>
     <div className="app">
       {projectModal !== null && (
         <ProjectModal
@@ -207,6 +236,17 @@ export default function App() {
           onSave={handleSaveProject}
         />
       )}
+
+      <SearchModal
+        isOpen={searchOpen}
+        tasks={tasks}
+        projects={projects}
+        ideas={ideas}
+        onClose={() => setSearchOpen(false)}
+        onSelectTask={handleSearchTask}
+        onSelectProject={handleSearchProject}
+        onSelectIdea={handleSearchIdea}
+      />
 
       <Sidebar
         view={view}
@@ -227,9 +267,8 @@ export default function App() {
             {view === 'dashboard' && 'Dashboard'}
             {view === 'projects'  && 'Projects'}
             {view === 'tasks'     && (selectedProjectId ? projectMap[selectedProjectId]?.name : 'All Tasks')}
-            {view === 'logs'      && 'Daily Logs'}
             {view === 'ideas'     && 'Ideas'}
-            {view === 'tasks' && <span>{filteredTasks.filter((t) => !t.done).length} pending</span>}
+            {view === 'tasks' && <span>{selectedProjectId ? tasks.filter((t) => t.project_id === selectedProjectId && !t.done).length : tasks.filter((t) => !t.done).length} pending</span>}
           </div>
 
           {view === 'tasks' && (
@@ -238,7 +277,7 @@ export default function App() {
                 <button
                   key={f}
                   className={`filter-btn ${statusFilter === f ? 'active' : ''}`}
-                  onClick={() => setStatusFilter(f)}
+                  onClick={() => handleSetStatusFilter(f)}
                 >
                   {f}
                 </button>
@@ -282,23 +321,13 @@ export default function App() {
               selectedProjectId={selectedProjectId}
               projectName={selectedProjectId ? projectMap[selectedProjectId]?.name ?? '' : ''}
               statusFilter={statusFilter}
-              onSetStatusFilter={setStatusFilter}
+              onSetStatusFilter={handleSetStatusFilter}
               onToggle={handleToggleTask}
               onSaveEdit={handleSaveTaskEdit}
+              onSaveDescription={handleSaveTaskDescription}
               onDelete={handleDeleteTask}
               onAdd={(text) => selectedProjectId && handleAddTask(selectedProjectId, text)}
               onReorder={handleReorderTasks}
-            />
-          )}
-
-          {!loading && view === 'logs' && (
-            <LogsView
-              logs={logs} projects={projects}
-              onToggleTask={handleToggleLogTask}
-              onAddTask={handleAddLogTask}
-              onAddNote={handleAddLogNote}
-              onDelete={handleDeleteLog}
-              onAddLog={handleAddLog}
             />
           )}
 
@@ -313,5 +342,14 @@ export default function App() {
         </div>
       </main>
     </div>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <UndoProvider>
+      <AppInner />
+    </UndoProvider>
   );
 }
