@@ -1,6 +1,9 @@
 import type { Project, Task, Idea } from './types';
 
-const BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, '/').replace(':/', '://');
+// In dev (Vite proxy): requests go to /api which is proxied to the backend.
+// In prod (gateway): requests go to /svc/notion/api which is proxied by the gateway.
+// import.meta.env.BASE_URL is set by Vite's `base` config and always ends with '/'.
+const BASE = `${import.meta.env.BASE_URL}api`;
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {

@@ -10,10 +10,20 @@ console.log(`[vite config] API_PORT=${apiPort}, VITE_PORT=${clientPort}, VITE_BA
 export default defineConfig({
   plugins: [react()],
   base: basePath,
+  define: {
+    __APP_BASE_PATH__: JSON.stringify(basePath.replace(/\/$/, '')),
+  },
   server: {
+    host: '127.0.0.1',
     port: clientPort,
     proxy: {
-      '/api': `http://localhost:${apiPort}`
-    }
+      '/api': `http://127.0.0.1:${apiPort}`
+    },
+    // HMR WebSocket must be served under the base path so the gateway
+    // proxy can forward WebSocket upgrades. Without this, Vite tries to
+    // open the WS at the root (/) which the gateway doesn't proxy.
+    hmr: {
+      path: basePath + '__vite_hmr',
+    },
   }
 });

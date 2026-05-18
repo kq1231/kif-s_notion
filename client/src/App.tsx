@@ -13,6 +13,26 @@ import { TasksView }     from './views/TasksView';
 import { IdeasView }     from './views/IdeasView';
 import { UndoProvider, useUndo }  from './context/UndoContext';
 
+// ── Base path awareness ────────────────────────────────────────────────────
+// When served through Abu's App Center gateway, the app lives under a prefix
+// like /svc/notion. Vite injects this via the `base` config so asset URLs
+// resolve correctly, but our client-side routing must also strip this prefix
+// when parsing the URL and re-add it when pushing state.
+const BASE_PATH: string = (typeof __APP_BASE_PATH__ !== 'undefined' ? __APP_BASE_PATH__ : '') as string;
+
+// Strip the base path from a full pathname, giving us the app-relative path.
+function stripBase(pathname: string): string {
+  if (BASE_PATH && pathname.startsWith(BASE_PATH)) {
+    return pathname.slice(BASE_PATH.length) || '/';
+  }
+  return pathname;
+}
+
+// Prepend the base path to an app-relative path for pushState/replaceState.
+function withBase(appPath: string): string {
+  return `${BASE_PATH}${appPath}`;
+}
+
 // ── URL ↔ view helpers ──────────────────────────────────────────────────────
 const VIEW_TO_PATH: Record<string, string> = {
   dashboard: '/',
@@ -22,17 +42,17 @@ const VIEW_TO_PATH: Record<string, string> = {
 };
 
 function parseUrl(): { view: ViewId; selectedProjectId: string | null; statusFilter: StatusFilter } {
-  const path = window.location.pathname;
+  const appPath = stripBase(window.location.pathname);
   const searchParams = new URLSearchParams(window.location.search);
   const statusParam = searchParams.get('status') as StatusFilter | null;
   const statusFilter: StatusFilter = statusParam && ['all', 'pending', 'done'].includes(statusParam) ? statusParam : 'all';
-  const projectMatch = path.match(/^\/tasks\/project\/(.+)$/);
+  const projectMatch = appPath.match(/^\/tasks\/project\/(.+)$/);
   if (projectMatch) return { view: 'tasks', selectedProjectId: projectMatch[1], statusFilter };
   const viewMap: Record<string, ViewId> = {
     '/': 'dashboard', '/projects': 'projects',
     '/tasks': 'tasks', '/ideas': 'ideas',
   };
-  return { view: viewMap[path] ?? 'dashboard', selectedProjectId: null, statusFilter };
+  return { view: viewMap[appPath] ?? 'dashboard', selectedProjectId: null, statusFilter };
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -184,12 +204,12 @@ function AppInner() {
 
   // ── Navigation ──────────────────────────────────────────────────────────
   const goProject = (id: string) => {
-    window.history.pushState({}, '', `/tasks/project/${id}`);
+    window.history.pushState({}, '', withBase(`/tasks/project/${id}`));
     setSelectedProjectId(id); setView('tasks'); setStatusFilter('all');
   };
   const goView = (v: ViewId) => {
     const path = VIEW_TO_PATH[v];
-    window.history.pushState({}, '', path);
+    window.history.pushState({}, '', withBase(path));
     setView(v); setSelectedProjectId(null); setStatusFilter('all');
   };
 
@@ -202,7 +222,7 @@ function AppInner() {
     } else {
       url.searchParams.set('status', f);
     }
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState({}, '', url.pathname + url.search);
   };
 
   // ── Search handlers ──────────────────────────────────────────────────

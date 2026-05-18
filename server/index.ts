@@ -16,7 +16,7 @@ initDb()
     app.use('/api/ideas', ideasRouter);
 
     const PORT = parseInt(process.env.PORT || '3001');
-    app.listen(PORT, () => console.log(`Server ready on http://localhost:${PORT}`));
+    app.listen(PORT, '127.0.0.1', () => console.log(`Server ready on http://127.0.0.1:${PORT}`));
   })
   .catch((err: unknown) => {
     console.error('Failed to initialize database:', err);
